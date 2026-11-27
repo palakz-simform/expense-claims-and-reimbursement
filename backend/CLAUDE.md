@@ -6,7 +6,7 @@ Run commands from `backend/`.
 - `npm run dev` (tsx watch), `npm run build` (tsc), `npm start` (node dist)
 - `npx tsc --noEmit` type-check; `npx prisma validate` / `npx prisma format` check the schema
 - `npx prisma migrate dev --name <name>` (use `--create-only` when hand-editing SQL), `npx prisma generate`
-- Test script (Vitest + Supertest) is added later; tests run against the Neon `test` branch only
+- `npm test` (Vitest + Supertest, against the Neon `test` branch only); `npm run lint` (ESLint with type-aware typescript-eslint rules, config in `eslint.config.mjs`)
 
 ## Environment and database
 - `DATABASE_URL`: **direct** Neon connection (no `-pooler`). Read only by the Prisma CLI in `prisma.config.ts` (migrations).
