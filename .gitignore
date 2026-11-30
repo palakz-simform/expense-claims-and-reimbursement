@@ -1,6 +1,7 @@
-# Personal build notes and the assignment brief (reference only)
+# Personal build notes, the assignment brief (reference only) and the 201 learning notes
 STEPS.md
 POC.md
+docs/learning/
 
 # Dependencies and build output
 node_modules/

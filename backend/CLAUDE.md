@@ -6,7 +6,7 @@ Run commands from `backend/`.
 - `npm run dev` (tsx watch), `npm run build` (tsc), `npm start` (node dist)
 - `npx tsc --noEmit` type-check; `npx prisma validate` / `npx prisma format` check the schema
 - `npx prisma migrate dev --name <name>` (use `--create-only` when hand-editing SQL), `npx prisma generate`
-- Test script (Vitest + Supertest) is added later; tests run against the Neon `test` branch only
+- `npm test` (Vitest + Supertest, against the Neon `test` branch only); `npm run lint` (ESLint with type-aware typescript-eslint rules, config in `eslint.config.mjs`)
 
 ## Environment and database
 - `DATABASE_URL`: **direct** Neon connection (no `-pooler`). Read only by the Prisma CLI in `prisma.config.ts` (migrations).
@@ -18,6 +18,7 @@ Run commands from `backend/`.
 
 ## Architecture (see STEPS.md Phase 1 for the tree)
 - `modules/<feature>/` each with routes, controller, service.
+- **Module public API:** each module's `index.ts` exports only what other code may use (its router, schemas the OpenAPI docs reuse, functions other modules call). Outside code imports `modules/<feature>` only, never a file inside it; enforced by `no-restricted-imports` in `eslint.config.mjs`. Concept: *modular monolith with enforced module boundaries*.
 - **Controllers** parse/validate input and call services. **Services** hold all business rules and own transactions. **Routes never touch Prisma.**
 - One shared `PrismaClient` (`src/db/prisma.ts`). `app.ts` exports the app (for Supertest); `server.ts` listens.
 - Errors: throw `AppError(status, code, message)`; one error handler returns `{ error: { code, message } }`. Never leak stack traces or Prisma errors to clients.

@@ -1,10 +1,10 @@
 import { OpenApiGeneratorV31, OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import { Role } from "../generated/prisma/enums";
-import { approvalIdParamsSchema, listApprovalsQuerySchema, rejectApprovalSchema } from "../modules/approvals/approvals.schemas";
-import { loginSchema } from "../modules/auth/auth.schemas";
-import { exportQuerySchema } from "../modules/finance/finance.schemas";
-import { MAX_RECEIPTS_PER_LINE_ITEM, lineItemIdParamsSchema, receiptIdParamsSchema } from "../modules/receipts/receipts.schemas";
+import { approvalIdParamsSchema, listApprovalsQuerySchema, rejectApprovalSchema } from "../modules/approvals";
+import { loginSchema } from "../modules/auth";
+import { exportQuerySchema } from "../modules/finance";
+import { MAX_RECEIPTS_PER_LINE_ITEM, lineItemIdParamsSchema, receiptIdParamsSchema } from "../modules/receipts";
 import {
   claimHistoryQuerySchema,
   claimIdParamsSchema,
@@ -14,7 +14,7 @@ import {
   listClaimsQuerySchema,
   updateClaimSchema,
   updateLineItemSchema,
-} from "../modules/claims/claims.schemas";
+} from "../modules/claims";
 
 // Concept: single source of truth. Request bodies reuse the real Zod schemas the controllers
 // validate with, so the docs cannot drift from the code. Only responses are described here.

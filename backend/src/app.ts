@@ -7,11 +7,11 @@ import { globalLimiter } from "./middleware/rateLimit";
 import { authenticate } from "./middleware/authenticate";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { requestLogger } from "./middleware/requestLogger";
-import { approvalsRouter } from "./modules/approvals/approvals.routes";
-import { authProtectedRouter, authPublicRouter } from "./modules/auth/auth.routes";
-import { claimsRouter } from "./modules/claims/claims.routes";
-import { financeRouter } from "./modules/finance/finance.routes";
-import { receiptsRouter } from "./modules/receipts/receipts.routes";
+import { approvalsRouter } from "./modules/approvals";
+import { authProtectedRouter, authPublicRouter } from "./modules/auth";
+import { claimsRouter } from "./modules/claims";
+import { financeRouter } from "./modules/finance";
+import { receiptsRouter } from "./modules/receipts";
 
 const app = express();
 

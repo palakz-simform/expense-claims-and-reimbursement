@@ -25,10 +25,23 @@ function shutdown(reason: string, exitCode: number) {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS).unref();
 
-  // The callback runs once all in-flight requests are done
-  server.close(async () => {
-    await prisma.$disconnect();
-    process.exit(exitCode);
+  // The callback runs once all in-flight requests are done.
+  // Not async on purpose: server.close ignores what the callback returns, so a rejected promise would go
+  // unhandled and process.exit would never run. Handle the promise here instead. Concept: floating promise.
+  server.close(() => {
+    let finalExitCode = exitCode;
+
+    prisma
+      .$disconnect()
+      .catch((err: unknown) => {
+        // A failed disconnect means the shutdown was not clean, so report failure even on a normal SIGTERM
+        logger.error({ err }, "Database disconnect failed during shutdown");
+        finalExitCode = 1;
+      })
+      .finally(() => {
+        // Runs after success or failure, so the process always exits here, not via the 10 s safety timer
+        process.exit(finalExitCode);
+      });
   });
   server.closeIdleConnections(); // idle keep-alive connections would otherwise delay close()
 }

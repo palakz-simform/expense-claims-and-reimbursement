@@ -1,0 +1,10 @@
+{
+  // Type-checking setup for the tests, so ESLint's type-aware rules (and the editor) see them.
+  // The root tsconfig only includes src/ because it also builds dist/; tests are never built.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true
+  },
+  "include": ["."]
+}
