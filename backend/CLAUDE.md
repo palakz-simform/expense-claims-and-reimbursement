@@ -18,6 +18,7 @@ Run commands from `backend/`.
 
 ## Architecture (see STEPS.md Phase 1 for the tree)
 - `modules/<feature>/` each with routes, controller, service.
+- **Module public API:** each module's `index.ts` exports only what other code may use (its router, schemas the OpenAPI docs reuse, functions other modules call). Outside code imports `modules/<feature>` only, never a file inside it; enforced by `no-restricted-imports` in `eslint.config.mjs`. Concept: *modular monolith with enforced module boundaries*.
 - **Controllers** parse/validate input and call services. **Services** hold all business rules and own transactions. **Routes never touch Prisma.**
 - One shared `PrismaClient` (`src/db/prisma.ts`). `app.ts` exports the app (for Supertest); `server.ts` listens.
 - Errors: throw `AppError(status, code, message)`; one error handler returns `{ error: { code, message } }`. Never leak stack traces or Prisma errors to clients.
