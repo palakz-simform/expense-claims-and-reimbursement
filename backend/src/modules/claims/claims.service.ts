@@ -8,8 +8,8 @@ import { getClaimTotal, getClaimTotals } from "../../lib/claimTotal";
 import { Prisma } from "../../generated/prisma/client";
 import { ApprovalStatus, ClaimStatus } from "../../generated/prisma/enums";
 import type { AuthUser } from "../../types/express";
-import { buildChain, resetChain } from "../approvals/approvals.service";
-import { receiptSelect, removeReceiptFiles, removeReceiptRows } from "../receipts/receipts.service";
+import { buildChain, resetChain } from "../approvals";
+import { receiptSelect, removeReceiptFiles, removeReceiptRows } from "../receipts";
 import { MAX_LINE_ITEMS } from "./claims.schemas";
 import type {
   ClaimHistoryQuery,
