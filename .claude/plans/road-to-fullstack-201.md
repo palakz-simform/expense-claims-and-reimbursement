@@ -6,6 +6,8 @@ Starting point (from the repo as of 2026-11-26): phases 0–20 of `STEPS.md` are
 
 > Status column: ✅ in the POC already · 🟡 partly there · ⬜ not started. These come from a quick scan of the code. Check each one when you start its module.
 
+> Order: every table and module list below is in the order you work through it, top to bottom. The numbers (1.2, 1.1, 1.4…) are the official 201 module numbers, kept so each section still matches the 201 path.
+
 ---
 
 ## 0. How to work through this plan
@@ -34,22 +36,22 @@ Starting point (from the repo as of 2026-11-26): phases 0–20 of `STEPS.md` are
 
 | # | Module | Status | What the POC already has | The gap to close |
 |---|---|---|---|---|
-| 1.1 | Runtime internals | 🟡 | Long-lived Express process, graceful shutdown | Streams/backpressure in export, worker threads, event-loop lag, debugger |
 | 1.2 | Structure and config | ✅ | Feature modules, Zod `env.ts` that fails fast, compose | Enforced module boundaries, environment overlays written up |
-| 1.3 | HTTP API design | 🟡 | Helmet, CORS, body limit, OpenAPI/Swagger | ETag/If-Match, Cache-Control, versioning, generated client |
+| 1.1 | Runtime internals | 🟡 | Long-lived Express process, graceful shutdown | Streams/backpressure in export, worker threads, event-loop lag, debugger |
 | 1.4 | Routing and middleware | 🟡 | Rate limiting, request ID, Multer | Request context through `AsyncLocalStorage`, per-user limits |
 | 1.5 | Application architecture | ✅ | Controller → service → Prisma, rules in services | Pure-domain extraction and DI for unit tests |
 | 1.6 | SQL and query design | 🟡 | Composite indexes with comments, Decimal | Raw SQL first, `EXPLAIN` at volume, N+1 audit, pool sizing |
-| 1.7 | Migrations | 🟡 | Prisma Migrate, hand-written trigger migrations | Expand-and-contract, data migration, failure partway, pipeline stage |
 | 1.8 | Transactions and concurrency | ✅ | `$transaction`, conditional `updateMany`, `FOR UPDATE`, concurrency test | Isolation-level experiments, deadlock reproduction |
-| 1.9 | Authentication | 🟡 | JWT HS256 pinned, bcrypt, constant-time login | Refresh and revocation, OIDC + PKCE, Entra ID |
-| 1.10 | Authorization | 🟡 | RBAC + object scope (`claimScopeFor`), 404 on out-of-scope | RLS (16b), service accounts/API keys, multi-tenancy |
+| 1.3 | HTTP API design | 🟡 | Helmet, CORS, body limit, OpenAPI/Swagger | ETag/If-Match, Cache-Control, versioning, generated client |
+| 1.7 | Migrations | 🟡 | Prisma Migrate, hand-written trigger migrations | Expand-and-contract, data migration, failure partway, pipeline stage |
+| 1.14 | Server testing | 🟡 | Integration tests on the Neon test branch | Unit tests for pure logic, failure paths, the "naive implementation" check |
 | 1.11 | Querying at scale | 🟡 | Offset pagination capped at 100 | Cursor pagination, stable tiebreakers, full-text search |
 | 1.12 | Time, money, locale | 🟡 | `Decimal(12,2)`, UTC | Currency codes, minor units, date-only vs instant, timezone-bounded export |
 | 1.13 | Audit trails | ✅ | Append-only `ClaimHistory` in the same transaction | DB-enforced immutability, before/after capture, retention |
-| 1.14 | Server testing | 🟡 | Integration tests on the Neon test branch | Unit tests for pure logic, failure paths, the "naive implementation" check |
-| 1.15 | Document databases | ⬜ | Not used | Optional spike only |
+| 1.10 | Authorization | 🟡 | RBAC + object scope (`claimScopeFor`), 404 on out-of-scope | RLS (16b), service accounts/API keys, multi-tenancy |
+| 1.9 | Authentication | 🟡 | JWT HS256 pinned, bcrypt, constant-time login | Refresh and revocation, OIDC + PKCE, Entra ID |
 | 1.16 | Caching | ⬜ | None (in-memory rate-limit store) | Redis rate-limit store, cache-aside on one read |
+| 1.15 | Document databases | ⬜ | Not used | Optional spike only |
 
 ### Recommended order
 
@@ -65,6 +67,11 @@ Why this order:
 
 ### Module tasks
 
+#### 1.2 Project structure and configuration
+- **Do:** Enforce module boundaries (for example ESLint `no-restricted-imports`: `modules/claims` may not import `modules/approvals/*` internals, only its exported service). Write up how `.env` / `.env.test` / Render env act as environment overlays. Explain why a bad config value must crash startup.
+- **Proof:** a lint error when a boundary is crossed.
+- **Explain:** Twelve-Factor config; modular monolith vs microservices.
+
 #### 1.1 Server runtime internals
 - **Read:** Node.js Learn (event loop, streams, worker threads); `node --inspect`.
 - **Part A (early): the event loop**
@@ -78,23 +85,6 @@ Why this order:
   - Check that the finance CSV export streams rows in batches with backpressure (`stream.pipeline`, a cursor over the DB). Rewrite it if it builds the file in memory.
   - **Proof:** a heap/memory comparison of the export before and after on the 50k seed.
 - **Explain:** Why does one slow request hurt every user? What does backpressure prevent?
-
-#### 1.2 Project structure and configuration
-- **Do:** Enforce module boundaries (for example ESLint `no-restricted-imports`: `modules/claims` may not import `modules/approvals/*` internals, only its exported service). Write up how `.env` / `.env.test` / Render env act as environment overlays. Explain why a bad config value must crash startup.
-- **Proof:** a lint error when a boundary is crossed.
-- **Explain:** Twelve-Factor config; modular monolith vs microservices.
-
-#### 1.3 HTTP as an author
-- **Do:**
-  - `ETag` on `GET /claims/:id` and `If-Match` on `PATCH`/line-item/receipt edits → `412 Precondition Failed` when stale. This is optimistic concurrency at the HTTP layer, and it fits the "two tabs" problem. Two traps to avoid:
-    - **The ETag must cover related data.** Prisma's `@updatedAt` changes only when the `Claim` row itself is updated, so a line-item edit would not change it. Add a `version Int` column on `Claim`, bump it **in the same transaction** on any change to the claim, its line items or its receipts, and build the ETag from it.
-    - **The check must be atomic.** Checking `If-Match` and then updating in a second step is check-then-act (see 1.8). Write `updateMany({ where: { id, version: expected }, data: { version: { increment: 1 } } })` inside the transaction and return 412 when `count` is 0.
-    - Concept: *optimistic concurrency with a version column*.
-  - `Cache-Control: no-store` on private responses; `private, max-age` on nothing yet, and say why.
-  - Decide on API versioning (`/api/v1` prefix) and write an ADR (see Stage 3).
-  - Generate typed frontend API types from `/openapi.json` (for example `openapi-typescript`) and replace hand-written types in one Vue store.
-- **Proof:** Supertest tests: stale `If-Match` → 412; editing a line item changes the claim's ETag; two edits sent at the same time with the same `If-Match` → one succeeds, one gets 412. Postman shows `304` on a matching `If-None-Match`.
-- **Explain:** Safe vs idempotent vs cacheable; why PUT is idempotent and POST is not.
 
 #### 1.4 Routing and middleware
 - **Do:** Put request context in `AsyncLocalStorage` (request ID, user ID) so service-level logs carry them without passing `req` around. Add a per-user rate limit on write routes, alongside the per-IP login limit.
@@ -117,6 +107,23 @@ Why this order:
 - **Proof:** before/after plans and timings in `docs/learning/1.6-query-plans.md`.
 - **Explain:** Selectivity; why an index can be ignored; ORM vs query builder vs raw SQL.
 
+#### 1.8 Transactions and concurrency
+- **Do:** On the test branch, reproduce a lost update and a check-then-act race in a scratch script, then show which isolation level or lock prevents each one. Reproduce a deadlock (two transactions locking two claims in opposite order), read the Postgres error, and fix it with consistent lock ordering. Add a test that runs two `submit` calls on one claim at the same time.
+- **Proof:** the scratch scripts and their output; the new concurrency test.
+- **Explain:** Read committed vs repeatable read vs serializable; optimistic vs pessimistic, and when you picked each in this codebase.
+
+#### 1.3 HTTP as an author
+- **Do:**
+  - `ETag` on `GET /claims/:id` and `If-Match` on `PATCH`/line-item/receipt edits → `412 Precondition Failed` when stale. This is optimistic concurrency at the HTTP layer, and it fits the "two tabs" problem. Two traps to avoid:
+    - **The ETag must cover related data.** Prisma's `@updatedAt` changes only when the `Claim` row itself is updated, so a line-item edit would not change it. Add a `version Int` column on `Claim`, bump it **in the same transaction** on any change to the claim, its line items or its receipts, and build the ETag from it.
+    - **The check must be atomic.** Checking `If-Match` and then updating in a second step is check-then-act (see 1.8). Write `updateMany({ where: { id, version: expected }, data: { version: { increment: 1 } } })` inside the transaction and return 412 when `count` is 0.
+    - Concept: *optimistic concurrency with a version column*.
+  - `Cache-Control: no-store` on private responses; `private, max-age` on nothing yet, and say why.
+  - Decide on API versioning (`/api/v1` prefix) and write an ADR (see Stage 3).
+  - Generate typed frontend API types from `/openapi.json` (for example `openapi-typescript`) and replace hand-written types in one Vue store.
+- **Proof:** Supertest tests: stale `If-Match` → 412; editing a line item changes the claim's ETag; two edits sent at the same time with the same `If-Match` → one succeeds, one gets 412. Postman shows `304` on a matching `If-None-Match`.
+- **Explain:** Safe vs idempotent vs cacheable; why PUT is idempotent and POST is not.
+
 #### 1.7 Migrations
 - **Do (on the test branch):**
   - Run an **expand-and-contract** change for real, for example adding `currency` to `LineItem`: expand (nullable column), backfill (data migration in batches), switch the code, contract (`NOT NULL`, drop old path), each as its own deploy.
@@ -125,41 +132,14 @@ Why this order:
 - **Proof:** the migration sequence plus notes on what each deploy looked like.
 - **Explain:** Reversible vs forward-only; why Prisma checksums migrations.
 
-#### 1.8 Transactions and concurrency
-- **Do:** On the test branch, reproduce a lost update and a check-then-act race in a scratch script, then show which isolation level or lock prevents each one. Reproduce a deadlock (two transactions locking two claims in opposite order), read the Postgres error, and fix it with consistent lock ordering. Add a test that runs two `submit` calls on one claim at the same time.
-- **Proof:** the scratch scripts and their output; the new concurrency test.
-- **Explain:** Read committed vs repeatable read vs serializable; optimistic vs pessimistic, and when you picked each in this codebase.
-
-#### 1.9 Authentication (three separate exercises, one PR each)
-
-**1.9a Refresh tokens and revocation** (your own system)
+#### 1.14 Testing
 - **Do:**
-  - Short access token (15 min). Refresh token stored **hashed** in a `RefreshToken` table, rotated on every use. Reusing an old refresh token revokes the whole token family. Add `POST /auth/refresh` and `POST /auth/logout`.
-  - A `tokenVersion` on `User`, bumped on password or role change and checked in `authenticate`.
-  - Decide where the browser keeps tokens. Keeping the access token in memory and the refresh token in an httpOnly cookie means you now need CSRF protection on `/auth/refresh`. Write it as an ADR.
-- **Proof:** tests for an expired access token, a reused refresh token → family revoked, and a password change → old tokens rejected.
-
-**1.9b The OIDC protocol: authorization code + PKCE** (learn the protocol)
-- **Do:** Walk through the authorization code flow with PKCE by hand: generate `code_verifier`/`code_challenge`, follow the redirect, exchange the code, decode the ID token at jwt.io. Write down each token check (signature via JWKS, `iss`, `aud`, `exp`, `nonce`) and the attack each one prevents. Use any test identity provider; Entra comes in 1.9c.
-- **Proof:** a note with the full flow and a test per check (wrong `aud`, wrong `iss`, expired, bad signature → rejected).
-
-**1.9c Entra ID integration** (the platform specifics)
-- **Do:** An Entra ID app registration (free tenant), "Sign in with Microsoft" in the Vue client, the backend checks Entra-issued tokens using the checks from 1.9b. Define **app roles** (claimant, approver, finance) and map them to POC roles; learn scopes vs app roles and admin consent. Link an Entra user to a seeded user by email or object ID.
-- **Proof:** sign in as an Entra user with the approver app role and see the approver queue; a user with no app role gets 403.
-
-- **Explain (all three):** AuthN vs AuthZ; sessions vs tokens; why PKCE exists; why the backend checks the token instead of trusting the frontend.
-
-#### 1.10 Authorization (highest risk)
-- **Do:**
-  1. **Finish Phase 16b (Row-Level Security) as a real feature,** following `STEPS.md`. It is genuine defence in depth for this single-tenant app. Do it on its own branch and do not merge until the scope tests pass at both the app layer and the DB layer.
-  2. **Service account / API key:** a scoped key for an "ERP" system that may only call the finance export. Store it hashed, give it a prefix for lookup, an expiry, and a `lastUsedAt`.
-  3. **Multi-tenancy as a controlled experiment, not a full migration:**
-     - Write the design first (tenant resolved from the token, `tenantId` on every row, RLS by tenant).
-     - On a throwaway branch against the `test` branch, add `tenantId` to **two tables only** (`Claim` and `LineItem`) and a tenant RLS policy.
-     - Write the wrong-tenant tests, and write down what a full rollout would still need. Do not merge it.
-  4. Compare RBAC vs ABAC vs policy-based in a short note; try CASL on one rule to see the trade-off.
-- **Proof:** RLS: denied-access tests pass at the app layer **and** at the DB layer. Multi-tenancy experiment: wrong-tenant reads return 0 rows at the DB layer, plus the written gap list.
-- **Explain:** Why 404 and not 403 for out-of-scope; defence in depth.
+  - Unit tests for the pure functions from 1.5.
+  - Failure-path tests: a transaction that throws halfway leaves nothing behind; a constraint violation maps to the right error code; S3 upload fails → no orphan DB row.
+  - **Naive implementation check:** for three key tests, break the code (remove the scope filter, remove the lock) and confirm the test fails. Note the results.
+  - Test data factories instead of repeated setup; look at why the suite takes about 6 minutes and cut it down.
+- **Proof:** the list of "broke X → test Y failed".
+- **Explain:** Why integration tests use a real DB here; what a deterministic fixture is.
 
 #### 1.11 Querying at scale
 - **Do:** Cursor (keyset) pagination on the claims list and the export, using `(submittedAt, id)` as a stable tiebreaker and an opaque base64 cursor. Postgres full-text search on claim/line-item descriptions (`tsvector` generated column + GIN index). Compare offset vs cursor on the 50k seed (or the 500k one if you did the stretch).
@@ -180,21 +160,43 @@ Why this order:
 - **Proof:** a raw SQL `UPDATE` on `ClaimHistory` fails in a test.
 - **Explain:** Audit log vs application log; why the audit row must be in the same transaction.
 
-#### 1.14 Testing
+#### 1.10 Authorization (highest risk)
 - **Do:**
-  - Unit tests for the pure functions from 1.5.
-  - Failure-path tests: a transaction that throws halfway leaves nothing behind; a constraint violation maps to the right error code; S3 upload fails → no orphan DB row.
-  - **Naive implementation check:** for three key tests, break the code (remove the scope filter, remove the lock) and confirm the test fails. Note the results.
-  - Test data factories instead of repeated setup; look at why the suite takes about 6 minutes and cut it down.
-- **Proof:** the list of "broke X → test Y failed".
-- **Explain:** Why integration tests use a real DB here; what a deterministic fixture is.
+  1. **Finish Phase 16b (Row-Level Security) as a real feature,** following `STEPS.md`. It is genuine defence in depth for this single-tenant app. Do it on its own branch and do not merge until the scope tests pass at both the app layer and the DB layer.
+  2. **Service account / API key:** a scoped key for an "ERP" system that may only call the finance export. Store it hashed, give it a prefix for lookup, an expiry, and a `lastUsedAt`.
+  3. **Multi-tenancy as a controlled experiment, not a full migration:**
+     - Write the design first (tenant resolved from the token, `tenantId` on every row, RLS by tenant).
+     - On a throwaway branch against the `test` branch, add `tenantId` to **two tables only** (`Claim` and `LineItem`) and a tenant RLS policy.
+     - Write the wrong-tenant tests, and write down what a full rollout would still need. Do not merge it.
+  4. Compare RBAC vs ABAC vs policy-based in a short note; try CASL on one rule to see the trade-off.
+- **Proof:** RLS: denied-access tests pass at the app layer **and** at the DB layer. Multi-tenancy experiment: wrong-tenant reads return 0 rows at the DB layer, plus the written gap list.
+- **Explain:** Why 404 and not 403 for out-of-scope; defence in depth.
 
-#### 1.15 Document databases (as needed)
-- **Do (optional):** a half-day spike modelling a claim as one MongoDB document (embedded line items) and write down what breaks: the derived total, cross-claim queries, transactions. Skip if no project needs it.
+#### 1.9 Authentication (three separate exercises, one PR each)
+
+**1.9a Refresh tokens and revocation** (your own system)
+- **Do:**
+  - Short access token (15 min). Refresh token stored **hashed** in a `RefreshToken` table, rotated on every use. Reusing an old refresh token revokes the whole token family. Add `POST /auth/refresh` and `POST /auth/logout`.
+  - A `tokenVersion` on `User`, bumped on password or role change and checked in `authenticate`.
+  - Decide where the browser keeps tokens. Keeping the access token in memory and the refresh token in an httpOnly cookie means you now need CSRF protection on `/auth/refresh`. Write it as an ADR.
+- **Proof:** tests for an expired access token, a reused refresh token → family revoked, and a password change → old tokens rejected.
+
+**1.9b The OIDC protocol: authorization code + PKCE** (learn the protocol)
+- **Do:** Walk through the authorization code flow with PKCE by hand: generate `code_verifier`/`code_challenge`, follow the redirect, exchange the code, decode the ID token at jwt.io. Write down each token check (signature via JWKS, `iss`, `aud`, `exp`, `nonce`) and the attack each one prevents. Use any test identity provider; Entra comes in 1.9c.
+- **Proof:** a note with the full flow and a test per check (wrong `aud`, wrong `iss`, expired, bad signature → rejected).
+
+**1.9c Entra ID integration** (the platform specifics)
+- **Do:** An Entra ID app registration (free tenant), "Sign in with Microsoft" in the Vue client, the backend checks Entra-issued tokens using the checks from 1.9b. Define **app roles** (claimant, approver, finance) and map them to POC roles; learn scopes vs app roles and admin consent. Link an Entra user to a seeded user by email or object ID.
+- **Proof:** sign in as an Entra user with the approver app role and see the approver queue; a user with no app role gets 403.
+
+- **Explain (all three):** AuthN vs AuthZ; sessions vs tokens; why PKCE exists; why the backend checks the token instead of trusting the frontend.
 
 #### 1.16 Caching fundamentals (as needed)
 - **Do:** Add Redis to compose. Move the `express-rate-limit` store to Redis, because an in-memory limiter fails as soon as there are two instances. Cache-aside on one read that is safe to cache (for example the approval policy or `/auth/me` user lookup with a short TTL), with invalidation on change. Describe the stampede risk.
 - **Proof:** two backend containers share one rate-limit counter.
+
+#### 1.15 Document databases (as needed)
+- **Do (optional):** a half-day spike modelling a claim as one MongoDB document (embedded line items) and write down what breaks: the derived total, cross-claim queries, transactions. Skip if no project needs it.
 
 **Stage 1 exit check:** take a fresh story (for example "Advances: employees request a cash advance that is netted off their next claim"), and build the table, migration, endpoints, authorization, audit, tests and docs **without assistance** in one PR.
 
@@ -209,20 +211,20 @@ Why this order:
 | # | Module | Status | What exists | Gap |
 |---|---|---|---|---|
 | 2.1 | Logging | 🟡 | pino + pino-http, request ID in errors | Redaction, browser → server correlation, a log query tool |
-| 2.2 | Telemetry and tracing | ⬜ | None | OpenTelemetry, traces, custom spans |
 | 2.3 | Health and alerting | 🟡 | `/health` | Liveness vs readiness, uptime alert, SLO, runbook |
 | 2.4 | Resilience | 🟡 | Graceful shutdown | Timeouts everywhere, retries with jitter, breaker |
-| 2.5 | Idempotency | 🟡 | Conditional updates | Idempotency keys, outbox |
-| 2.6 | Security | 🟡 | Helmet, Zod strict, upload checks, CSV escaping | Dependency and image scanning in CI, PII classification |
-| 2.7 | Performance | ⬜ | Indexes | k6 load test, profiling, percentiles |
-| 2.8 | Background processing | ⬜ | None | Queue + worker, DLQ |
-| 2.9 | Scheduled work | ⬜ | None | A nightly job with a lock and a dead man's switch |
 | 2.10 | Docker | 🟡 | Multi-stage backend + nginx frontend | Non-root, HEALTHCHECK, scan, tags |
 | 2.11 | CI/CD | 🟡 | PR: tsc + tests; Render auto-deploy | Lint, build, scan, migration stage, promotion, rollback |
-| 2.12 | File processing | 🟡 | Receipt upload to S3, CSV export | Async export job, Excel/PDF, virus scan, cleanup |
+| 2.6 | Security | 🟡 | Helmet, Zod strict, upload checks, CSV escaping | Dependency and image scanning in CI, PII classification |
+| 2.2 | Telemetry and tracing | ⬜ | None | OpenTelemetry, traces, custom spans |
+| 2.7 | Performance | ⬜ | Indexes | k6 load test, profiling, percentiles |
+| 2.5 | Idempotency | 🟡 | Conditional updates | Idempotency keys, outbox |
+| 2.8 | Background processing | ⬜ | None | Queue + worker, DLQ |
 | 2.13 | Notifications | ⬜ | None | Email on decisions, in-app notifications |
-| 2.14 | Real-time | ⬜ | None | SSE for the approver queue or export progress |
+| 2.9 | Scheduled work | ⬜ | None | A nightly job with a lock and a dead man's switch |
+| 2.12 | File processing | 🟡 | Receipt upload to S3, CSV export | Async export job, Excel/PDF, virus scan, cleanup |
 | 2.15 | Webhooks | ⬜ | None | Send "claim approved" to an ERP, receive "payout done" |
+| 2.14 | Real-time | ⬜ | None | SSE for the approver queue or export progress |
 | 2.16–2.18 | Azure | ⬜ | Render + Neon + Neon storage | See "Azure track" below |
 
 ### Recommended order
@@ -237,10 +239,6 @@ Why: you need to see the system (logs, health) before you harden it; the pipelin
 - **Do:** pino `redact` for `authorization`, `cookie`, `password`, tokens, S3 keys. The Vue axios instance sends an `X-Request-Id`, which the backend accepts if it is a valid UUID, so one ID runs from browser to DB. Lower log noise (no 2xx body logging, sample high-volume info logs). Ship logs to a free log tool (or use Render's log stream) and write five useful queries. Learn the same five in KQL for Azure Monitor.
 - **Proof:** a 500 in the UI → find the full request trail from the request ID alone.
 
-#### 2.2 Telemetry and tracing
-- **Do:** OpenTelemetry Node SDK with auto-instrumentation (http, express, pg, aws-sdk). Send traces to Jaeger in compose locally. Add custom spans around "submit claim" and "approve". Add metrics: request duration histogram, approvals per minute.
-- **Proof:** find the slowest step of a slow approve from the trace alone.
-
 #### 2.3 Health checks and alerting
 - **Do:** split `/health/live` (process is up) and `/health/ready` (DB + bucket reachable, each with a timeout). Point Render's health check at the right one. Set up a free uptime monitor with an alert. Define one SLI/SLO (for example 99% of `POST /approvals/:id/approve` under 500 ms) and an error budget. Write `docs/runbooks/api-down.md`.
 - **Explain:** why readiness must not cascade (one dependency down should not restart every instance).
@@ -248,26 +246,6 @@ Why: you need to see the system (logs, health) before you harden it; the pipelin
 #### 2.4 Resilience
 - **Do:** timeouts everywhere: Express `server.requestTimeout`/`headersTimeout`, Postgres `statement_timeout`, pg pool `connectionTimeoutMillis`, AWS SDK request timeout. Retries with exponential backoff + jitter for S3 only on retryable errors. Show what happens to the API when the bucket is unreachable (receipts degrade, claims still work). Read about circuit breakers and bulkheads, and decide whether you need one here.
 - **Proof:** a test or script where S3 hangs and the request fails in under N seconds instead of hanging.
-
-#### 2.5 Idempotency
-- **Do:** an `Idempotency-Key` header on `POST /claims`, submit and approve. Store key + user + request hash + response in an `IdempotencyKey` table, with an expiry. Same key with a different body → 422. Then the **transactional outbox**: write an `OutboxEvent` in the same transaction as the state change (this feeds 2.8, 2.13, 2.15).
-- **Proof:** the same request sent twice with a key returns the same response and creates one row.
-
-#### 2.6 Security
-- **Do:** `npm audit` + Dependabot + CodeQL in GitHub. Trivy image scan in CI. Walk the OWASP Top 10 against the POC and write down each finding. A PII classification table (name, email, bank details if added, receipt images) with retention. Check encryption in transit (Neon TLS `sslmode=require`) and at rest (Neon, bucket).
-- **Proof:** CI fails on a known-vulnerable dependency.
-
-#### 2.7 Performance
-- **Do:** k6 scripts for login, list claims, approve. Run them against a local or test deploy (never production). Read p50/p95/p99. Profile with `--cpu-prof` and clinic.js. Change one thing (index, pool size, `select`), measure again.
-- **Proof:** a before/after p99 table.
-
-#### 2.8 Background processing and messaging
-- **Do:** BullMQ + Redis (from 1.16). A worker process (a second compose service) that drains the outbox into queues. Jobs: send notification, generate export. Retries with backoff, a dead-letter queue, a poison-message test. Version the message contract (`{ type, version, payload }`).
-- **Explain:** queues vs topics; at-least-once delivery means consumers must be idempotent.
-
-#### 2.9 Scheduled and recurring work
-- **Do:** a nightly job: remind approvers about claims pending more than 3 days, and delete orphaned receipt objects. Use a Postgres **advisory lock** (`pg_try_advisory_lock`) so two instances cannot run it at once. Keep a `JobRun` table, make the job idempotent, ping a dead man's switch on success. Use cron in a fixed timezone and write down why.
-- **Proof:** start two workers; only one runs the job.
 
 #### 2.10 Docker
 - **Do:** non-root `USER`, small base, `HEALTHCHECK`, `.dockerignore`, layer order for cache hits, tag images with the git SHA. Scan with Trivy (pairs with 2.6).
@@ -277,15 +255,43 @@ Why: you need to see the system (logs, health) before you harden it; the pipelin
 - **Do:** add ESLint, `npm run build`, frontend build and type-check, Docker build + scan to `ci.yml`. Move `prisma migrate deploy` to a separate pre-deploy step (Render pre-deploy command or a workflow job). Write a rollback note: what a code rollback does when the migration has already run (this is why expand-and-contract exists). Read about blue-green and canary. Only the personal repo runs CI, per `CLAUDE.md`.
 - **Proof:** a PR blocked by a lint failure; a deploy log showing migrate before start.
 
-#### 2.12 File processing and reporting
-- **Do:** async export: `POST /finance/exports` creates a job → worker writes CSV/XLSX to the bucket → `GET /finance/exports/:id` returns status and a short-lived signed URL. Stream a large file without loading it into memory. ClamAV in compose to scan receipts before they are marked available. Retention and cleanup for exports.
-- **Proof:** a 200k-row export with flat memory usage.
+#### 2.6 Security
+- **Do:** `npm audit` + Dependabot + CodeQL in GitHub. Trivy image scan in CI. Walk the OWASP Top 10 against the POC and write down each finding. A PII classification table (name, email, bank details if added, receipt images) with retention. Check encryption in transit (Neon TLS `sslmode=require`) and at rest (Neon, bucket).
+- **Proof:** CI fails on a known-vulnerable dependency.
+
+#### 2.2 Telemetry and tracing
+- **Do:** OpenTelemetry Node SDK with auto-instrumentation (http, express, pg, aws-sdk). Send traces to Jaeger in compose locally. Add custom spans around "submit claim" and "approve". Add metrics: request duration histogram, approvals per minute.
+- **Proof:** find the slowest step of a slow approve from the trace alone.
+
+#### 2.7 Performance
+- **Do:** k6 scripts for login, list claims, approve. Run them against a local or test deploy (never production). Read p50/p95/p99. Profile with `--cpu-prof` and clinic.js. Change one thing (index, pool size, `select`), measure again.
+- **Proof:** a before/after p99 table.
+
+#### 2.5 Idempotency
+- **Do:** an `Idempotency-Key` header on `POST /claims`, submit and approve. Store key + user + request hash + response in an `IdempotencyKey` table, with an expiry. Same key with a different body → 422. Then the **transactional outbox**: write an `OutboxEvent` in the same transaction as the state change (this feeds 2.8, 2.13, 2.15).
+- **Proof:** the same request sent twice with a key returns the same response and creates one row.
+
+#### 2.8 Background processing and messaging
+- **Do:** BullMQ + Redis (from 1.16). A worker process (a second compose service) that drains the outbox into queues. Jobs: send notification, generate export. Retries with backoff, a dead-letter queue, a poison-message test. Version the message contract (`{ type, version, payload }`).
+- **Explain:** queues vs topics; at-least-once delivery means consumers must be idempotent.
 
 #### 2.13 Notifications and email
 - **Do:** email on submit, approve and reject via a provider sandbox (for example Resend), driven by the outbox. Templates. An in-app `Notification` table with read state and an unread badge in Vue. A user preference to turn off emails. Read about SPF/DKIM/DMARC; you need a domain to apply them, so this part may stay as reading.
 - **Duplicate-safe processing:** before sending, the consumer checks a `NotificationDelivery` record keyed by the event ID and skips events it has already handled. It passes the event ID to the provider as an idempotency key if the provider supports one (check its docs).
 - **Proof:** a test where the job runs twice for the same event → one send attempt, the second run skipped.
 - **Write down the limitation:** no one can guarantee exactly-once delivery to an outside provider. If the process crashes after the provider accepts the email but before the delivery record is saved, a retry can send a duplicate (unless the provider dedupes on the idempotency key). Concept: *at-least-once delivery + idempotent consumers*.
+
+#### 2.9 Scheduled and recurring work
+- **Do:** a nightly job: remind approvers about claims pending more than 3 days, and delete orphaned receipt objects. Use a Postgres **advisory lock** (`pg_try_advisory_lock`) so two instances cannot run it at once. Keep a `JobRun` table, make the job idempotent, ping a dead man's switch on success. Use cron in a fixed timezone and write down why.
+- **Proof:** start two workers; only one runs the job.
+
+#### 2.12 File processing and reporting
+- **Do:** async export: `POST /finance/exports` creates a job → worker writes CSV/XLSX to the bucket → `GET /finance/exports/:id` returns status and a short-lived signed URL. Stream a large file without loading it into memory. ClamAV in compose to scan receipts before they are marked available. Retention and cleanup for exports.
+- **Proof:** a 200k-row export with flat memory usage.
+
+#### 2.15 Webhooks and third-party integration
+- **Do:** **Send:** on approval, POST a signed "claim.approved" event (Standard Webhooks format) to a mock ERP, with retries and backoff from the outbox. **Receive:** `POST /webhooks/payouts` checks the HMAC signature and timestamp (replay protection), stores the event ID (dedupe), returns 200 quickly and processes it async to mark the claim `PAID`.
+- **Proof:** tests for a bad signature, a replayed event and a duplicate event.
 
 #### 2.14 Real-time
 - **Do:** Server-Sent Events: the approver queue updates live, and export progress streams to the finance page. Authenticate the stream (an `EventSource` cannot send an `Authorization` header, so decide how and write it down). Write down why a second instance needs a backplane (Redis pub/sub).
@@ -294,10 +300,6 @@ Why: you need to see the system (logs, health) before you harden it; the pipelin
   - **Event replay (design only):** persist events with an increasing ID (the outbox table from 2.5 can serve) and replay everything after `Last-Event-ID`, up to a retention window. Past that window, fall back to a resync.
 - **Proof:** cut the connection, approve a claim while disconnected, reconnect → the queue is correct.
 - **Explain:** polling vs SSE vs WebSockets, and why SSE fits here.
-
-#### 2.15 Webhooks and third-party integration
-- **Do:** **Send:** on approval, POST a signed "claim.approved" event (Standard Webhooks format) to a mock ERP, with retries and backoff from the outbox. **Receive:** `POST /webhooks/payouts` checks the HMAC signature and timestamp (replay protection), stores the event ID (dedupe), returns 200 quickly and processes it async to mark the claim `PAID`.
-- **Proof:** tests for a bad signature, a replayed event and a duplicate event.
 
 #### Azure track (2.16 Identity and secrets, 2.17 Compute and data, 2.18 Storage and edge)
 The POC runs on Render + Neon, so these modules need an Azure subscription. **Decide before starting:** a free/trial subscription with a budget alert, or a company sandbox. Then deploy a **second copy** of the POC to Azure. Keep Render as the main live app.
