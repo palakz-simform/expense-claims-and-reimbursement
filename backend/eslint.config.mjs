@@ -3,6 +3,18 @@ import js from "@eslint/js";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
+// Import paths that reach inside a feature module instead of going through its index.ts (see the boundary rules below)
+// e.g. "./modules/approvals/approvals.service" from app.ts or docs/
+const deepModuleImport = {
+  regex: "(^|/)modules/[^/]+/.+",
+  message: "Import the module's public API (modules/<name>), not a file inside it.",
+};
+// e.g. "../approvals/approvals.service" from modules/claims/ ("../../lib/..." starts with "../.." and is allowed)
+const siblingModuleInternals = {
+  regex: "^\\.\\./(?!\\.\\.)[^/]+/.+",
+  message: "Import another module through its public API (../<name>), not a file inside it.",
+};
+
 export default defineConfig(
   // Generated or built code is not ours to lint
   globalIgnores(["dist/**", "src/generated/**", "node_modules/**"]),
@@ -27,6 +39,22 @@ export default defineConfig(
       // A leading underscore marks a parameter that must exist but is unused,
       // e.g. `_next` in Express error handlers (Express detects them by having 4 arguments)
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    },
+  },
+
+  // Module boundaries: code outside a feature module may import only its public API (modules/<name>/index.ts),
+  // never a file inside it. Concept: modular monolith with enforced module boundaries.
+  // ESLint does not merge two settings of the same rule, so the modules block repeats the first pattern.
+  {
+    files: ["src/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [deepModuleImport] }],
+    },
+  },
+  {
+    files: ["src/modules/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [deepModuleImport, siblingModuleInternals] }],
     },
   },
 
